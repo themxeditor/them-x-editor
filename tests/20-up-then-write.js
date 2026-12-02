@@ -24,4 +24,5 @@ await pg.click('button:has-text("Write to")');await pg.waitForTimeout(3000);
 if(await pg.locator('dialog[open]').count())console.log('DIALOG',(await pg.locator('dialog[open]').innerText()).slice(0,300));
 console.log('status',await pg.locator('#status').innerText());console.log('edit',await pg.evaluate(()=>window.__m.store.edit&&window.__m.store.edit.parts.slice(0,3).map(p=>p[2]+':'+p[3])));
 console.log('stored order',await pg.evaluate(()=>window.__m.store[0].parts.slice(0,3).map(p=>p[2]+':'+p[3])));
+console.log('storebar',await pg.locator('#storebar').count()?(await pg.locator('#storebar').innerText()).replace(/\n/g,' '):'MISSING');
 console.log(errs);await b.close()})();

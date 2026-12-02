@@ -480,7 +480,13 @@ async function writeVerified(i,target,st){const P=lib[i].P;let diffs=[],unverifi
   else if(a>=2)return{ok:true,attempts:a,unverified:true,diffs:[]}
   log('verify mismatch (attempt '+a+'): '+diffs.join(', '))}
  return{ok:false,attempts:3,unverified,diffs}}
-async function writeUserVoicesFirst(list,st){for(const nn of list){if(stagedBlank(nn))continue;const r=await writeUserVoice(nn,vcache[nn],st);if(r.skipped)throw new Error('Writing user voice '+(nn+1)+' was cancelled');if(!r.ok)throw new Error('User voice '+(nn+1)+' did not verify on the keyboard');vdirty.delete(nn)}saveVoices()}
+// The keyboard keeps data received over MIDI in working memory until STORE is pressed on its panel; this cannot be done over MIDI.
+const unstored=new Set();
+function needStore(label){unstored.add(label);let b=document.getElementById('storebar');
+ if(!b){b=document.createElement('div');b.id='storebar';b.setAttribute('role','status');b.style.cssText='position:fixed;left:50%;bottom:14px;transform:translateX(-50%);max-width:min(680px,94vw);z-index:50;background:var(--panel);color:var(--fg,#eee);border:1px solid var(--bad,#e5484d);border-radius:10px;padding:10px 14px;box-shadow:0 6px 24px #0008;font-size:13px;display:flex;gap:12px;align-items:center';document.body.append(b)}
+ b.innerHTML='<div><b>Not permanent yet.</b> Written to the keyboard: '+esc([...unstored].join(', '))+'.<br>On the keyboard press <b>STORE</b>, then <b>ENTER</b>, then <b>YES</b> to keep it after the power is turned off.</div><button id="storeok" style="white-space:nowrap">I stored it</button>';
+ document.getElementById('storeok').onclick=()=>{unstored.clear();b.remove()}}
+async function writeUserVoicesFirst(list,st){for(const nn of list){if(stagedBlank(nn))continue;const r=await writeUserVoice(nn,vcache[nn],st);if(r.skipped)throw new Error('Writing user voice '+(nn+1)+' was cancelled');if(!r.ok)throw new Error('User voice '+(nn+1)+' did not verify on the keyboard');vdirty.delete(nn);needStore('user voice '+(nn+1))}saveVoices()}
 async function checkSync(i){if(!out)return alert('Connect MIDI first.');status('Reading '+slotName(i)+' from the keyboard…');
  let back;try{back=await readPerfChecked(i)}catch(e){status('Could not read from the keyboard: '+e.message);return alert('Could not read '+slotName(i)+' from the keyboard ('+e.message+').')}
  const d=C.perfDiff(lib[i].P,back);status('Checked '+slotName(i));
@@ -497,7 +503,7 @@ async function writeSlot(i){if(!out)return alert('Connect MIDI first.');
  try{if(withVoices)await writeUserVoicesFirst(pf.dirtyUV,status);
   const r=await writeVerified(i,i,t=>status(slotName(i)+': '+t));
   let shown=false;
-  if(r.ok){lib[i].dirty=false;lib[i].src='dev';save();
+  if(r.ok){lib[i].dirty=false;lib[i].src='dev';save();needStore(slotName(i));
    // Writing a stored slot does not refresh what the keyboard is currently showing/playing (its edit buffer), so send the same data there too.
    if(followOn){try{status(slotName(i)+': updating the keyboard display…');await sendPerf(lib[i].P,'edit');shown=true}catch(e){log('edit buffer refresh failed: '+e.message)}}}
   status(resultMsg(slotName(i),r)+(shown?' The keyboard now shows the new version.':r.ok?' If the keyboard still shows the old version, select another performance and come back.':''));if(!r.ok||r.unverified)alert(resultMsg(slotName(i),r));render()}
@@ -565,9 +571,9 @@ async function writeModified(){const ps=lib.map((l,i)=>l.dirty?i:-1).filter(i=>i
  let k=0;const tot=ps.length+vs.length;
  const failed=[];let vw=0,pw=0;
  for(const nn of vs){status(`Writing user voice ${nn+1} (${++k}/${tot})…`);
-  try{const r=await writeUserVoice(nn,vcache[nn],status);if(r.skipped){failed.push('User voice '+(nn+1)+' (skipped, still modified)');continue}if(r.ok){vdirty.delete(nn);vw++;if(r.unverified)failed.push('User voice '+(nn+1)+' (sent, not verified)')}else failed.push('User voice '+(nn+1)+': '+r.diffs.join(', '))}catch(e){failed.push('User voice '+(nn+1)+': '+e.message);break}}
+  try{const r=await writeUserVoice(nn,vcache[nn],status);if(r.skipped){failed.push('User voice '+(nn+1)+' (skipped, still modified)');continue}if(r.ok){vdirty.delete(nn);vw++;needStore('user voice '+(nn+1));if(r.unverified)failed.push('User voice '+(nn+1)+' (sent, not verified)')}else failed.push('User voice '+(nn+1)+': '+r.diffs.join(', '))}catch(e){failed.push('User voice '+(nn+1)+': '+e.message);break}}
  for(const i of ps){status(`Writing ${slotName(i)} (${++k}/${tot})…`);
-  try{const r=await writeVerified(i,i);if(r.ok){pw++;lib[i].dirty=false;lib[i].src='dev';if(r.unverified)failed.push(slotName(i)+' (sent, not verified)')}else failed.push(slotName(i)+': '+r.diffs.join(', '))}catch(e){failed.push(slotName(i)+': '+e.message);break}
+  try{const r=await writeVerified(i,i);if(r.ok){pw++;needStore(slotName(i));lib[i].dirty=false;lib[i].src='dev';if(r.unverified)failed.push(slotName(i)+' (sent, not verified)')}else failed.push(slotName(i)+': '+r.diffs.join(', '))}catch(e){failed.push(slotName(i)+': '+e.message);break}
   save()}
  if(failed.length)alert('These performances need attention:\n\n  '+failed.join('\n  ')+'\n\nThey stay marked modified (or unverified). Check Bulk Protect and the connection, then write them again.')
  saveVoices();save();status(`Wrote ${pw} of ${ps.length} performance(s) and ${vw} user voice(s)`);render()}
@@ -794,7 +800,7 @@ async function uvWrite(list){if(!out||!list.length)return;
  const bad=list.filter(nn=>vcache[nn]&&isInitName(C.voiceName(vcache[nn])));
  if(!confirm(`Write ${list.length} user voice(s) to the keyboard?\nThey overwrite the same slots there (the current contents are backed up first). Bulk Protect must be off.`+(bad.length?`\n\nWARNING: ${bad.length} of them (${bad.map(n=>n+1).join(', ')}) are empty "Initialize" voices.`:'')))return;
  let k=0,done=0,fail=[];
- try{for(const nn of list){status(`Writing user voice ${nn+1} (${++k}/${list.length})…`);const V=await uvGet(nn);const r=await writeUserVoice(nn,V,status);if(r.skipped)continue;if(r.ok){vdirty.delete(nn);done++}else fail.push(nn+1)}
+ try{for(const nn of list){status(`Writing user voice ${nn+1} (${++k}/${list.length})…`);const V=await uvGet(nn);const r=await writeUserVoice(nn,V,status);if(r.skipped)continue;if(r.ok){vdirty.delete(nn);done++;needStore('user voice '+(nn+1))}else fail.push(nn+1)}
   saveVoices();status(`Wrote ${done} user voice(s)`+(fail.length?`; NOT verified: ${fail.join(', ')}`:''));if(fail.length)alert('These user voices did not verify on the keyboard after 3 tries: '+fail.join(', ')+'. They stay marked modified.')}catch(e){status(e.message);alert(e.message)}renderUV()}
 function renderUV(){const q=(view.q||'').toLowerCase(),f=view.f||'all',known=userVoices(),used=usedByMap(),sel=view.sel||(view.sel=new Set()),nmod=vdirty.size;
  let s=`<div class="bar"><button id="uvback">← Performances</button><input id="q" placeholder="Search user voices…" value="${esc(view.q||'')}" style="flex:1;min-width:160px">
@@ -1129,7 +1135,7 @@ async function openVoiceEditor(vo,ctx){
    msgEl.textContent=ctx.part!=null?'Sent to part '+(ctx.part+1)+' of the current edit-buffer performance. Audition the performance first if you hear no change.':'Sent to the voice edit buffer. Switch the keyboard to voice mode to hear it.'}catch(e){msgEl.textContent=e.message}};
  const saveBtn=h('button',{class:'pri'},'Save as user voice…');
  saveBtn.onclick=()=>pickUserSlot(C.voiceName(W),ctx.pre,async slot=>{try{for(const m of C.buildVoice(dev(),W,[0x0e,0x0a,slot]))send(m),await sleep(15)}catch(e){msgEl.textContent=e.message;return}
-  cacheVoice(slot,W,false);const nv=registerUser(slot,C.voiceName(W));dlg.close();if(ctx.onSaved)ctx.onSaved(nv);else status('Saved user voice '+(slot+1)+' "'+nv.n+'"')});
+  needStore('user voice '+(slot+1));cacheVoice(slot,W,false);const nv=registerUser(slot,C.voiceName(W));dlg.close();if(ctx.onSaved)ctx.onSaved(nv);else status('Saved user voice '+(slot+1)+' "'+nv.n+'"')});
  const closeBtn=h('button',{},'Close');closeBtn.onclick=()=>{if(!dirty||confirm('Discard your edits to this voice?'))dlg.close()};
  dlg.innerHTML='';dlg.append(h('div',{class:'dh'},h('b',{style:'align-self:center'},vo.n+' › '),nm,h('span',{style:'flex:1'}),tryBtn,saveBtn,closeBtn),tabsEl,msgEl,bodyEl);
  drawTabs();drawBody()}
