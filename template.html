@@ -164,6 +164,18 @@ async function readPerfChecked(target,tries=3){let last;
  for(let a=1;a<=tries;a++){try{const P=await request(target);if(P._missing&&P._missing.length){last=new Error('incomplete: missing '+P._missing.slice(0,4).map(C.blockLabel).join(', ')+(P._missing.length>4?'…':''));log('read attempt '+a+' '+last.message);await sleep(150*a);continue}return P}catch(e){last=e;if(/disconnected|No MIDI/.test(e.message))throw e;log('read attempt '+a+' failed: '+e.message);await sleep(150*a)}}
  throw last}
 async function readSlot(i){const P=await readPerfChecked(i);lib[i]={P,src:'dev',dirty:false};save()}
+function readDlg(){if(!out)return alert('Connect MIDI first.');
+ const d=h('dialog',{style:'width:min(440px,96vw);padding:0'}),cp=h('input',{type:'checkbox',checked:true,style:'width:auto'}),cv=h('input',{type:'checkbox',checked:true,style:'width:auto'});
+ const row=(c,t,sub)=>h('label',{style:'display:flex;gap:10px;align-items:flex-start;padding:8px 14px;font-size:14px'},c,h('span',{},h('b',{},t),h('div',{class:'hint',style:'padding:0'},sub)));
+ const go=h('button',{class:'pri'},'Read'),x=h('button',{},'Cancel');x.onclick=()=>{d.close();d.remove()};d.addEventListener('close',()=>d.remove());
+ const upd=()=>{go.disabled=!(cp.checked||cv.checked)};cp.onchange=cv.onchange=upd;
+ go.onclick=async()=>{const P=cp.checked,V=cv.checked;d.close();d.remove();
+  if(P)await readAll();
+  if(V){const t={set textContent(v){status(v)}};await readUserNames(t);status('Read user voices from the keyboard');render()}};
+ d.append(h('div',{class:'dh'},h('b',{style:'align-self:center;flex:1'},'Read from keyboard')),
+  row(cp,'Performances','All 128 performances'),row(cv,'User voices','All 128 user voices (names and data). Voices you have changed here but not written are kept.'),
+  h('div',{class:'dh',style:'justify-content:flex-end;border-top:1px solid var(--line);border-bottom:0;margin-top:6px'},x,go));
+ document.body.append(d);d.showModal()}
 async function readAll(){let ok=0;for(let i=0;i<128;i++){try{status(`Reading ${slotName(i)} (${i+1}/128)…`);await readSlot(i);ok++;if(view.type==='list')renderList()}catch(e){log('read '+slotName(i)+' failed: '+e.message);if(!ok&&i>=2){status('No response from keyboard — check ports, Device# and that USB MIDI is on');return}}}
  status(`Read ${ok}/128 performances`);render()}
 
@@ -269,7 +281,7 @@ function renderList(){const q=(view.q||'').toLowerCase();
   if(!confirm(`Discard your edits to ${slotName(i)} and read it back from the keyboard?`))return;
   try{status('Reading '+slotName(i)+' from the keyboard…');await readSlot(i);status(slotName(i)+' restored from the keyboard')}catch(e){status('Could not read from the keyboard: '+e.message);alert('Could not read '+slotName(i)+' from the keyboard ('+e.message+'). Your edits were kept.')}
   render()});
- $('#rall').onclick=readAll;$('#rapp').onclick=()=>{if(!confirm('Reset the app?\n\nThis erases everything stored in this browser: the performance library, staged and backed-up user voices, names, drum kits, settings and theme. Anything not yet written to the keyboard is lost.'))return;try{Object.keys(localStorage).filter(k=>/^mx/.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}location.reload()};$('#rst').onclick=()=>{if(confirm('Discard local edits and reload the factory list?')){localStorage.removeItem('mxlib');loadLib();render()}};
+ $('#rall').onclick=readDlg;$('#rapp').onclick=()=>{if(!confirm('Reset the app?\n\nThis erases everything stored in this browser: the performance library, staged and backed-up user voices, names, drum kits, settings and theme. Anything not yet written to the keyboard is lost.'))return;try{Object.keys(localStorage).filter(k=>/^mx/.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}location.reload()};$('#rst').onclick=()=>{if(confirm('Discard local edits and reload the factory list?')){localStorage.removeItem('mxlib');loadLib();render()}};
  $('#follow').onchange=e=>{followOn=e.target.checked};$('#imp').onclick=()=>$('#file').click();$('#uvb').onclick=()=>go({type:'uv'});$('#avb').onclick=()=>go({type:'av'});
  $('#file').onchange=window.importHandler=async e=>{const files=[...e.target.files];e.target.value='';let perfs=[],voices=[],skipped=0,incomplete=0;
   for(const f of files){const r=C.parseSyxAll(new Uint8Array(await f.arrayBuffer()));const ok=r.perfs.filter(x=>!(x.P._missing&&x.P._missing.length));incomplete+=r.perfs.length-ok.length;perfs.push(...ok);voices.push(...r.voices);skipped+=r.skipped}

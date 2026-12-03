@@ -64,7 +64,7 @@ An MX keyboard stores 128 user performances. Each performance is a stored setup 
 2. Click **Connect MIDI** and allow the permission prompt, including system exclusive access.
 3. Pick the MX in both port drop-downs. Check that **Dev#** matches the keyboard's device number (default 1).
 4. Optionally lower **Bulk interval** to speed up reading.
-5. Click **Read all from keyboard** to load your real performances. This runs once. The data is kept in the browser.
+5. Click **Read all from keyboard**, tick **Performances** and/or **User voices**, then **Read** to load your real data. Whatever is ticked is read. The data is kept in the browser.
 6. Click **Export everything (.syx)** and keep the file somewhere safe. This is your backup.
 7. Click a performance, edit it, then **Audition** to hear it and **Write to** its slot to keep it.
 
